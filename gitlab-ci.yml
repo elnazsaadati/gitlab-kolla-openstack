@@ -1,0 +1,49 @@
+stages:
+  - validate
+  - deploy
+
+variables:
+  KOLLA_IMAGE: "ellnaaz/kolla:v2"
+  # چون فایل‌ها کنار هم هستند، آدرس مستقیم می‌دهیم
+  INVENTORY: "multinode"
+  GLOBALS: "globals.yml"
+
+default:
+  image: $KOLLA_IMAGE
+  before_script:
+    # ۱. راه‌اندازی SSH برای اتصال به کلاستر Flamingo
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config
+
+    # ۲. انتقال تنظیمات به دایرکتوری استاندارد /etc/kolla
+    # کانتینر در بدو ورود خالی است، پس باید فایل‌ها را به مسیر مورد انتظار کولا ببریم
+    - mkdir -p /etc/kolla
+    - cp $GLOBALS /etc/kolla/globals.yml
+    
+    # ۳. کپی کردن پسوردها از متغیر File گیت‌لب
+    - cp "$KOLLA_PASSWORDS" /etc/kolla/passwords.yml
+
+
+check_config:
+  stage: validate
+  script:
+    - echo "Testing configuration for Flamingo 2025.2..."
+    - kolla-ansible  prechecks -i $INVENTORY 
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_COMMIT_BRANCH == 'main'
+
+deploy_reconfigure:
+  stage: deploy
+  variables:
+    
+    ANSIBLE_FORCE_COLOR: "True"
+  
+
+  script:
+    - echo "Applying changes to the existing cluster..."
+    - grep "enable_proxysql" /etc/kolla/globals.yml
+    - kolla-ansible  deploy -i $INVENTORY 
